@@ -495,7 +495,7 @@
     </div>
     <div class="banner-note" id="baseNote">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-      <span>SDA/USD is calculated live from a curated stablecoin pool (currently sUSDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
+      <span>SDA/USD is calculated live from a curated stablecoin pool (currently USDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
     </div>
   </div>
 
@@ -913,7 +913,18 @@ function get24hChange(history, currentPrice) {
 // dari sUSDT ke stablecoin lain (mis. sUSDC, sBUSD, dst). Harus sama persis
 // (case-sensitive) dengan symbol token itu di tokens.json / STABLECOIN_WHITELIST
 // (balance.js) — supaya banner SDA ikut histori token yang benar.
-const SDA_PRICE_ANCHOR_SYMBOL = "sUSDT";
+const SDA_PRICE_ANCHOR_SYMBOL = "USDT";
+
+// Cocokkan token acuan lewat ADDRESS (symbol bisa duplikat di tokens.json).
+function isAnchorToken(t) {
+  return typeof STABLECOIN_WHITELIST !== "undefined"
+    && STABLECOIN_WHITELIST.some(sc => sc.address.toLowerCase() === t.address.toLowerCase());
+}
+// Token lain yang memakai symbol sama dengan acuan: tidak boleh dapat harga manual.
+function isFakeAnchor(t) {
+  return typeof STABLECOIN_WHITELIST !== "undefined"
+    && STABLECOIN_WHITELIST.some(sc => sc.symbol === t.symbol) && !isAnchorToken(t);
+}
 // ==================================================================================
 
 // SDA dipasangkan dengan dirinya sendiri (rasio native selalu 1), jadi
@@ -1131,8 +1142,7 @@ const AGG_PRICE = (() => {
             // ikut goyang akibat price-impact simulasi 1 unit trade di kurva.
             // rate (vs base pair) TETAP dari data live pool — cuma nilai USD
             // yang ditampilkan yang dipatok, supaya konversi/trading tetap akurat.
-            const isWhitelistedStable = typeof STABLECOIN_WHITELIST !== "undefined"
-              && STABLECOIN_WHITELIST.some(sc => sc.symbol === t.symbol);
+            const isWhitelistedStable = isAnchorToken(t);
 
             row.usdPrice = isWhitelistedStable ? 1 : (nativeRatio * sdaPrice);
             row.nativeRatio = nativeRatio; // simpan rasio mentah — dipakai lagi di auto-refresh, jangan reverse-derive dari usdPrice yang sudah dipatok
@@ -1144,7 +1154,7 @@ const AGG_PRICE = (() => {
             // Fallback manual: kalau tidak ada pool tapi token ini punya
             // harga tetap di TOKEN_PRICE_USD (mis. stablecoin yang belum
             // ada pool-nya di DEX), pakai itu — bukan langsung "no route".
-            const manualUsd = (typeof TOKEN_PRICE_USD !== "undefined" ? TOKEN_PRICE_USD[t.symbol] : 0) || 0;
+            const manualUsd = isFakeAnchor(t) ? 0 : ((typeof TOKEN_PRICE_USD !== "undefined" ? TOKEN_PRICE_USD[t.symbol] : 0) || 0);
             if (manualUsd > 0) {
               row.usdPrice = manualUsd;
               row.change = get24hChange(getHistoryFor(t.symbol), sdaPrice > 0 ? manualUsd / sdaPrice : null);
@@ -1302,8 +1312,7 @@ const AGG_PRICE = (() => {
         if (nativeRatio && nativeRatio > 0 && baseNativeRatio > 0) {
           // Sama seperti mode on-chain: token whitelist stablecoin (mis.
           // sUSDT) dipatok $1.00 di tampilan harganya sendiri.
-          const isWhitelistedStable = typeof STABLECOIN_WHITELIST !== "undefined"
-            && STABLECOIN_WHITELIST.some(sc => sc.symbol === t.symbol);
+          const isWhitelistedStable = isAnchorToken(t);
 
           row.usdPrice = isWhitelistedStable ? 1 : (nativeRatio * sdaPrice);
           row.nativeRatio = nativeRatio;
@@ -1318,7 +1327,7 @@ const AGG_PRICE = (() => {
           // Fallback manual: token belum pernah tercatat di GS (mis. baru
           // ditambahkan ke tokens.json, belum kebagian siklus trigger) atau
           // memang belum ada pool — pakai TOKEN_PRICE_USD kalau ada.
-          const manualUsd = (typeof TOKEN_PRICE_USD !== "undefined" ? TOKEN_PRICE_USD[t.symbol] : 0) || 0;
+          const manualUsd = isFakeAnchor(t) ? 0 : ((typeof TOKEN_PRICE_USD !== "undefined" ? TOKEN_PRICE_USD[t.symbol] : 0) || 0);
           if (manualUsd > 0) {
             row.usdPrice = manualUsd;
             row.change = get24hChange(getHistoryFor(t.symbol), sdaPrice > 0 ? manualUsd / sdaPrice : null);
