@@ -189,6 +189,11 @@ async function getActiveStablecoinAddress() {
 let _liveSdaPriceCache = { value: null, ts: 0 };
 const SDA_PRICE_CACHE_TTL = 45_000;
 
+// Batas wajar harga SDA (USD). Di luar ini pool dianggap rusak dan dipakai
+// harga manual. Sesuaikan kalau harga SDA memang sudah keluar dari rentang.
+const SDA_PRICE_MIN = 0.5;
+const SDA_PRICE_MAX = 100;
+
 async function getLiveSdaPrice() {
     if (_liveSdaPriceCache.value !== null && (Date.now() - _liveSdaPriceCache.ts) < SDA_PRICE_CACHE_TTL) {
         return _liveSdaPriceCache.value;
@@ -201,7 +206,8 @@ async function getLiveSdaPrice() {
     if (stablecoinAddr && window.PRICE_ENGINE && typeof window.PRICE_ENGINE.getPrice === "function") {
         try {
             const ratio = await window.PRICE_ENGINE.getPrice("native", stablecoinAddr);
-            if (ratio > 0) price = ratio; // pool lolos whitelist + ambang â†’ pakai harga live
+            if (ratio >= SDA_PRICE_MIN && ratio <= SDA_PRICE_MAX) price = ratio;
+            else if (ratio > 0) console.warn("[SDA price] harga pool tidak masuk akal, diabaikan:", ratio);
         } catch (e) {
             console.warn("[SDA price] getPrice via stablecoin gagal:", e);
         }
