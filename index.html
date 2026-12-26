@@ -495,7 +495,7 @@
     </div>
     <div class="banner-note" id="baseNote">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-      <span>SDA/USD is calculated live from a curated stablecoin pool (currently sUSDC). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
+      <span>SDA/USD is calculated live from a curated stablecoin pool (currently USDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
     </div>
   </div>
 
@@ -825,7 +825,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // yang likuiditasnya masih terlalu tipis / statusnya belum jelas.
 // Tinggal hapus symbol dari array ini kapan saja untuk menampilkannya lagi.
 // ==========================
-const HIDDEN_TOKENS = ["USDX", "sUSDT"];
+const HIDDEN_TOKENS = ["USDX"];
 
 // ==========================
 // MODE SUMBER DATA — sekarang bisa dipilih USER sendiri (bukan cuma admin).
@@ -912,10 +912,10 @@ function get24hChange(history, currentPrice) {
 
 // ================= GANTI DI SINI KALAU STABLECOIN ACUAN BERUBAH =================
 // Satu-satunya tempat yang perlu diedit kalau pool acuan harga SDA/USD pindah
-// dari sUSDT ke stablecoin lain (mis. sUSDC, sBUSD, dst). Harus sama persis
+// dari USDT ke stablecoin lain (mis. sUSDC, sBUSD, dst). Harus sama persis
 // (case-sensitive) dengan symbol token itu di tokens.json / STABLECOIN_WHITELIST
 // (balance.js) — supaya banner SDA ikut histori token yang benar.
-const SDA_PRICE_ANCHOR_SYMBOL = "sUSDC";
+const SDA_PRICE_ANCHOR_SYMBOL = "USDT";
 
 // Cocokkan token acuan lewat ADDRESS (symbol bisa duplikat di tokens.json).
 function isAnchorToken(t) {
@@ -950,7 +950,7 @@ function getAnchorStableSymbol() {
     );
   }
   // Riwayat harga disimpan per symbol, jadi ikuti symbol di tokens.json
-  // untuk address acuan (saat ini bisa "sUSDT" atau "USDT").
+  // untuk address acuan (saat ini bisa "USDT" atau "USDT").
   const main = typeof STABLECOIN_WHITELIST !== "undefined" ? STABLECOIN_WHITELIST[0].address.toLowerCase() : "";
   const listed = (window.TOKENS || []).find(t => t.address.toLowerCase() === main);
   return listed ? listed.symbol : SDA_PRICE_ANCHOR_SYMBOL;
@@ -1147,7 +1147,7 @@ const AGG_PRICE = (() => {
           const [nativeRatio, baseRatio] = await Promise.all([nativeRatioPromise, baseRatioPromise]);
 
           if (nativeRatio > 0 && row) {
-            // Token yang jadi acuan whitelist (mis. sUSDT) sengaja DIPATOK
+            // Token yang jadi acuan whitelist (mis. USDT) sengaja DIPATOK
             // $1.00 di tampilan harganya SENDIRI — karena dialah acuan yang
             // dipakai untuk hitung harga SDA (lihat STABLECOIN_WHITELIST di
             // balance.js), jadi tidak masuk akal kalau harga dirinya sendiri
@@ -1325,7 +1325,7 @@ const AGG_PRICE = (() => {
 
         if (nativeRatio && nativeRatio > 0 && baseNativeRatio > 0) {
           // Sama seperti mode on-chain: token whitelist stablecoin (mis.
-          // sUSDT) dipatok $1.00 di tampilan harganya sendiri.
+          // USDT) dipatok $1.00 di tampilan harganya sendiri.
           const isWhitelistedStable = isAnchorToken(t);
 
           row.usdPrice = isWhitelistedStable ? 1 : (nativeRatio * sdaPrice);
@@ -2018,7 +2018,7 @@ async function runHistoryRefreshCycle(){
       if (r.usdPrice === null) return;
       // Pakai rasio mentah yang sudah tersimpan dari hasil scan (lebih akurat
       // & konsisten dengan histori GS) — JANGAN reverse-derive dari usdPrice,
-      // karena untuk token whitelist stablecoin (mis. sUSDT) usdPrice sengaja
+      // karena untuk token whitelist stablecoin (mis. USDT) usdPrice sengaja
       // dipatok $1 dan tidak lagi merepresentasikan rasio pool sebenarnya.
       const nativeRatio = (r.nativeRatio !== null && r.nativeRatio !== undefined)
         ? r.nativeRatio
