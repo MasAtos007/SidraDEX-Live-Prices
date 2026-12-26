@@ -33,8 +33,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
 <script src="js/config.js"></script>
 <script src="js/rpc-batch.js"></script>
-<script src="js/factory-engine.js"></script>
-<script src="js/balance.js"></script>
+<script src="js/factory-engine.js?v=usdt2"></script>
+<script src="js/balance.js?v=usdt2"></script>
 
 <style>
   :root{
@@ -798,7 +798,7 @@ const NODE_NOTICE = { enabled: true, block: "39,303,731", blockHex: "0x257ba33",
 
 async function loadTokenList() {
   try {
-    const res = await fetch("data/tokens.json");
+    const res = await fetch("data/tokens.json?v=usdt2");
     if (!res.ok) throw new Error("HTTP status " + res.status);
     const data = await res.json();
     if (!Array.isArray(data) || !data.length) {
