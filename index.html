@@ -495,7 +495,7 @@
     </div>
     <div class="banner-note" id="baseNote">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-      <span>SDA/USD is calculated live from a curated stablecoin pool (currently USDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
+      <span>SDA/USD is calculated live from a curated stablecoin pool (currently sUSDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
     </div>
   </div>
 
@@ -896,13 +896,15 @@ function get24hChange(history, currentPrice) {
   for (const h of history) if (h.t <= target) ref = h;
 
   if (ref && ref.p) {
-    return { pct: ((currentPrice - ref.p) / ref.p) * 100, partial: false, ageMs: DAY_MS };
+    const pct = ((currentPrice - ref.p) / ref.p) * 100;
+    return isSaneChange(pct) ? { pct, partial: false, ageMs: DAY_MS } : null;
   }
 
   const earliest = history[0];
   const age = earliest ? Date.now() - earliest.t : 0;
   if (earliest && earliest.p && age >= MIN_PARTIAL_AGE_MS) {
-    return { pct: ((currentPrice - earliest.p) / earliest.p) * 100, partial: true, ageMs: age };
+    const pct = ((currentPrice - earliest.p) / earliest.p) * 100;
+    return isSaneChange(pct) ? { pct, partial: true, ageMs: age } : null;
   }
 
   return null;
@@ -913,7 +915,7 @@ function get24hChange(history, currentPrice) {
 // dari sUSDT ke stablecoin lain (mis. sUSDC, sBUSD, dst). Harus sama persis
 // (case-sensitive) dengan symbol token itu di tokens.json / STABLECOIN_WHITELIST
 // (balance.js) — supaya banner SDA ikut histori token yang benar.
-const SDA_PRICE_ANCHOR_SYMBOL = "USDT";
+const SDA_PRICE_ANCHOR_SYMBOL = "sUSDT";
 
 // Cocokkan token acuan lewat ADDRESS (symbol bisa duplikat di tokens.json).
 function isAnchorToken(t) {
@@ -947,7 +949,16 @@ function getAnchorStableSymbol() {
       "') tidak ditemukan di STABLECOIN_WHITELIST — cek apakah sudah pindah stablecoin acuan."
     );
   }
-  return SDA_PRICE_ANCHOR_SYMBOL;
+  // Riwayat harga disimpan per symbol, jadi ikuti symbol di tokens.json
+  // untuk address acuan (saat ini bisa "sUSDT" atau "USDT").
+  const listed = (window.TOKENS || []).find(isAnchorToken);
+  return listed ? listed.symbol : SDA_PRICE_ANCHOR_SYMBOL;
+}
+
+// Riwayat yang skalanya salah (mis. tercatat dengan decimals keliru)
+// menghasilkan persentase mustahil. Lebih baik tidak ditampilkan.
+function isSaneChange(pct) {
+  return pct > -95 && pct < 1000;
 }
 
 function getNativeSdaBannerChange(sdaUsdPriceNow) {
@@ -975,7 +986,7 @@ function getNativeSdaBannerChange(sdaUsdPriceNow) {
   // SDA saat itu (implied) = 1 / ref.p. Bandingkan dengan harga live sekarang
   // -> hasilnya otomatis kebalikan dari %perubahan token acuan itu sendiri.
   const pct = (sdaUsdPriceNow * ref.p - 1) * 100;
-  return { pct, partial, ageMs };
+  return isSaneChange(pct) ? { pct, partial, ageMs } : null;
 }
 
 function fmtDuration(ms) {
@@ -1299,7 +1310,9 @@ const AGG_PRICE = (() => {
       state.rows = list.map(t => {
         const isTokNativeLike = isNativeLike(t);
         const gsEntry = isTokNativeLike ? { price: 1 } : gsMap[t.symbol];
-        const nativeRatio = gsEntry ? gsEntry.price : null;
+        // Token acuan dihitung dari harga SDA live, bukan dari Sheet.
+        const nativeRatio = isAnchorToken(t) && sdaPrice > 0 ? 1 / sdaPrice
+          : (gsEntry ? gsEntry.price : null);
 
         const row = {
           address: t.address, symbol: t.symbol, name: t.name, icon: t.icon,
