@@ -495,7 +495,7 @@
     </div>
     <div class="banner-note" id="baseNote">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-      <span>SDA/USD is calculated live from a curated stablecoin pool (currently sUSDT). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
+      <span>SDA/USD is calculated live from a curated stablecoin pool (currently sUSDC). As this pool is not yet officially recognized on Sidra DEX, the price shown should be treated as an indicative estimate rather than a guaranteed 1:1 USD peg.</span>
     </div>
   </div>
 
@@ -825,7 +825,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // yang likuiditasnya masih terlalu tipis / statusnya belum jelas.
 // Tinggal hapus symbol dari array ini kapan saja untuk menampilkannya lagi.
 // ==========================
-const HIDDEN_TOKENS = ["USDX"];
+const HIDDEN_TOKENS = ["USDX", "sUSDT"];
 
 // ==========================
 // MODE SUMBER DATA — sekarang bisa dipilih USER sendiri (bukan cuma admin).
@@ -915,7 +915,7 @@ function get24hChange(history, currentPrice) {
 // dari sUSDT ke stablecoin lain (mis. sUSDC, sBUSD, dst). Harus sama persis
 // (case-sensitive) dengan symbol token itu di tokens.json / STABLECOIN_WHITELIST
 // (balance.js) — supaya banner SDA ikut histori token yang benar.
-const SDA_PRICE_ANCHOR_SYMBOL = "sUSDT";
+const SDA_PRICE_ANCHOR_SYMBOL = "sUSDC";
 
 // Cocokkan token acuan lewat ADDRESS (symbol bisa duplikat di tokens.json).
 function isAnchorToken(t) {
@@ -951,7 +951,8 @@ function getAnchorStableSymbol() {
   }
   // Riwayat harga disimpan per symbol, jadi ikuti symbol di tokens.json
   // untuk address acuan (saat ini bisa "sUSDT" atau "USDT").
-  const listed = (window.TOKENS || []).find(isAnchorToken);
+  const main = typeof STABLECOIN_WHITELIST !== "undefined" ? STABLECOIN_WHITELIST[0].address.toLowerCase() : "";
+  const listed = (window.TOKENS || []).find(t => t.address.toLowerCase() === main);
   return listed ? listed.symbol : SDA_PRICE_ANCHOR_SYMBOL;
 }
 
