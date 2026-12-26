@@ -14,7 +14,7 @@ const TOKEN_PRICE_USD = {
     "SDA": 15,
     "WSDA": 0,
     "USDX": 1,
-    "USDT": 1,
+    "sUSDT": 1,
     "FREEt": 0,
     "GLNs": 0,
     "SDS": 0,
@@ -122,7 +122,7 @@ const TOKEN_PRICE_USD = {
 // Urutan array = prioritas: yang pertama lolos cek likuiditas (lihat
 // MIN_STABLECOIN_LIQUIDITY_USD di bawah) yang dipakai.
 const STABLECOIN_WHITELIST = [
-    { symbol: "USDT", address: "0xc855adb33e582d0fbfc19ed587c6d24f373a4845", decimals: 18 }
+    { symbol: "sUSDT", address: "0xc855adb33e582d0fbfc19ed587c6d24f373a4845" }
     // USDX sengaja BELUM dimasukkan â€” pool-nya cuma ~14.7 USDX (~$15),
     // volume nyaris kosong (23 swap/24h), gampang dimanipulasi 1 wallet.
     // Tambahkan lagi ke sini kalau likuiditasnya sudah lebih sehat, atau
@@ -156,7 +156,7 @@ async function getActiveStablecoinAddress() {
 
                 const isSide0 = sc.address.toLowerCase() === liq.token0.toLowerCase();
                 const rawReserve = isSide0 ? liq.reserve0 : liq.reserve1;
-                const decimals = sc.decimals ?? ((window.TOKENS || []).find(t => t.address.toLowerCase() === sc.address.toLowerCase())?.decimals ?? 18);
+                const decimals = await window.PRICE_ENGINE.getTokenDecimals(sc.address);
                 const stableReserve = rawReserve / (10 ** decimals);
 
                 // Estimasi nilai TOTAL pool dalam USD â€” pakai reserve sisi
