@@ -14,7 +14,7 @@ const TOKEN_PRICE_USD = {
     "SDA": 15,
     "WSDA": 0,
     "USDX": 1,
-    "sUSDT": 1,
+    "USDT": 1,
     "FREEt": 0,
     "GLNs": 0,
     "SDS": 0,
@@ -122,7 +122,7 @@ const TOKEN_PRICE_USD = {
 // Urutan array = prioritas: yang pertama lolos cek likuiditas (lihat
 // MIN_STABLECOIN_LIQUIDITY_USD di bawah) yang dipakai.
 const STABLECOIN_WHITELIST = [
-    { symbol: "sUSDT", address: "0xBcd27707F604F9f9be1a5f8c5C17Fee0F9630B38" }
+    { symbol: "USDT", address: "0xc855adb33e582d0fbfc19ed587c6d24f373a4845", decimals: 18 }
     // USDX sengaja BELUM dimasukkan â€” pool-nya cuma ~14.7 USDX (~$15),
     // volume nyaris kosong (23 swap/24h), gampang dimanipulasi 1 wallet.
     // Tambahkan lagi ke sini kalau likuiditasnya sudah lebih sehat, atau
@@ -156,7 +156,8 @@ async function getActiveStablecoinAddress() {
 
                 const isSide0 = sc.address.toLowerCase() === liq.token0.toLowerCase();
                 const rawReserve = isSide0 ? liq.reserve0 : liq.reserve1;
-                const stableReserve = rawReserve / (10 ** 18); // stablecoin whitelist di sini semua 18 desimal
+                const decimals = sc.decimals ?? ((window.TOKENS || []).find(t => t.address.toLowerCase() === sc.address.toLowerCase())?.decimals ?? 18);
+                const stableReserve = rawReserve / (10 ** decimals);
 
                 // Estimasi nilai TOTAL pool dalam USD â€” pakai reserve sisi
                 // stablecoin dikali 2 (asumsi kedua sisi pool ~setara nilai,
@@ -222,15 +223,21 @@ async function getTokenUsdPrice(symbol) {
 
     let price = 0;
 
+    // Symbol acuan selalu dipetakan ke address whitelist, bukan dicari di TOKENS
+    // (symbol bisa duplikat).
+    const anchor = STABLECOIN_WHITELIST.find(sc => sc.symbol === symbol);
+
     const stablecoinAddr = await getActiveStablecoinAddress();
 
     if (stablecoinAddr && window.PRICE_ENGINE && typeof window.PRICE_ENGINE.getPrice === "function") {
         try {
             const tokenAddr = (symbol === "SDA")
                 ? "native"
-                : (window.TOKENS || []).find(t => t.symbol === symbol)?.address;
+                : (anchor || (window.TOKENS || []).find(t => t.symbol === symbol))?.address;
 
-            if (tokenAddr) {
+            if (tokenAddr && tokenAddr.toLowerCase() === stablecoinAddr.toLowerCase()) {
+                price = 1; // token acuan terhadap dirinya sendiri
+            } else if (tokenAddr) {
                 const ratio = await window.PRICE_ENGINE.getPrice(tokenAddr, stablecoinAddr);
                 if (ratio > 0) price = ratio;
             }
@@ -250,7 +257,7 @@ async function getTokenUsdPrice(symbol) {
             // storm waktu dipanggil untuk banyak token sekaligus dari renderAssets.
             // Langsung pakai harga manual, biar cepat & tidak nembak RPC lagi.
             if (!window._rpcDownUntil || Date.now() > window._rpcDownUntil) {
-                const token = (window.TOKENS || []).find(t => t.symbol === symbol);
+                const token = anchor || (window.TOKENS || []).find(t => t.symbol === symbol);
 
                 if (token && window.PRICE_ENGINE && typeof window.PRICE_ENGINE.getPrice === "function") {
                     try {
@@ -305,6 +312,11 @@ async function batchGetTokenUsdPrices(tokens) {
                 out[t.symbol] = sdaPrice;
             } else {
                 const ratio = ratios[t.address] || 0;
+                // Token lain yang meniru symbol acuan: jangan diberi harga manual $1,
+                // dan jangan menimpa harga token acuan yang asli.
+                const impostor = STABLECOIN_WHITELIST.some(sc => sc.symbol === t.symbol
+                    && sc.address.toLowerCase() !== t.address.toLowerCase());
+                if (impostor) return;
                 out[t.symbol] = ratio > 0 ? ratio * sdaPrice : (TOKEN_PRICE_USD[t.symbol] || 0);
             }
             _usdPriceCache[t.symbol] = { value: out[t.symbol], ts: Date.now() };
