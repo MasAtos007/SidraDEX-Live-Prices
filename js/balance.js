@@ -14,8 +14,7 @@ const TOKEN_PRICE_USD = {
     "SDA": 15,
     "WSDA": 0,
     "USDX": 1,
-    "sUSDT": 1,
-    "sUSDC": 1,
+    "USDT": 1,
     "FREEt": 0,
     "GLNs": 0,
     "SDS": 0,
@@ -123,7 +122,7 @@ const TOKEN_PRICE_USD = {
 // Urutan array = prioritas: yang pertama lolos cek likuiditas (lihat
 // MIN_STABLECOIN_LIQUIDITY_USD di bawah) yang dipakai.
 const STABLECOIN_WHITELIST = [
-    { symbol: "sUSDC", address: "0xacb361fee5537c08b5504ccf936f5aa3e1c62f3d" }   // satu-satunya acuan
+    { symbol: "USDT", address: "0xc855adb33e582d0fbfc19ed587c6d24f373a4845" }
     // USDX sengaja BELUM dimasukkan â€” pool-nya cuma ~14.7 USDX (~$15),
     // volume nyaris kosong (23 swap/24h), gampang dimanipulasi 1 wallet.
     // Tambahkan lagi ke sini kalau likuiditasnya sudah lebih sehat, atau
