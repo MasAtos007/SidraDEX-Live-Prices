@@ -697,13 +697,52 @@ function _cacheStats() {
 }
 
 // =====================================
+// DECIMALS — harga pool mentah mengabaikan decimals. Wrapper di bawah
+// mengoreksinya. Token acuan (STABLECOIN_WHITELIST) dibaca on-chain,
+// token lain dari tokens.json (default 18).
+// =====================================
+const _decimalsCache = new Map();  // address → decimals (hasil on-chain)
+
+async function getTokenDecimals(token) {
+    const addr = String(normalize(token)).toLowerCase();
+    if (addr === String(_WSDA()).toLowerCase()) return 18;
+
+    const listed = (window.TOKENS || []).find(t => t.address.toLowerCase() === addr);
+    const isAnchor = typeof STABLECOIN_WHITELIST !== "undefined"
+        && STABLECOIN_WHITELIST.some(sc => sc.address.toLowerCase() === addr);
+
+    if (isAnchor) {
+        if (!_decimalsCache.has(addr)) {
+            try {
+                const c = new ethers.Contract(addr, ["function decimals() view returns (uint8)"], provider);
+                _decimalsCache.set(addr, Number(await c.decimals()));
+            } catch (e) {
+                console.warn("[FACTORY] gagal baca decimals acuan, pakai tokens.json:", e.message || e);
+            }
+        }
+        if (_decimalsCache.has(addr)) {
+            if (listed) listed.decimals = _decimalsCache.get(addr); // dipakai juga oleh tampilan liquidity/volume
+            return _decimalsCache.get(addr);
+        }
+    }
+    return listed?.decimals ?? 18;
+}
+
+async function _decimalsFactor(tokenIn, tokenOut) {
+    const [a, b] = await Promise.all([getTokenDecimals(tokenIn), getTokenDecimals(tokenOut)]);
+    return 10 ** (a - b);
+}
+
+// =====================================
 // EXPORT
 // =====================================
 window.PRICE_ENGINE = {
-    getPrice,
-    getAmountOut,
-    getAmountOutCurve,
-    getAmountInCurve,    // harga beli (exact output) — match DEX resmi
+    getPrice:          async (i, o)    => (await getPrice(i, o))             * (await _decimalsFactor(i, o)),
+    getAmountOut:      async (i, o, a) => (await getAmountOut(i, o, a))      * (await _decimalsFactor(i, o)),
+    getAmountOutCurve: async (i, o, a) => (await getAmountOutCurve(i, o, a)) * (await _decimalsFactor(i, o)),
+    // harga beli (exact output) — match DEX resmi
+    getAmountInCurve:  async (i, o, a) => (await getAmountInCurve(i, o, a))  / (await _decimalsFactor(i, o)),
+    getTokenDecimals,
     getPoolLiquidity,
     getPoolVolume24h,    // volume 24h
     getBestPool,
