@@ -415,11 +415,41 @@
   .coach-skip{font-size:11.5px;color:var(--text-muted);cursor:pointer;user-select:none;}
   .coach-progress{font-size:10.5px;color:var(--text-muted);}
   .coach-next{font-size:12px;font-weight:600;background:var(--amber);color:#1a1103;border:none;border-radius:999px;padding:7px 16px;cursor:pointer;flex-shrink:0;}
+  /* ===== NODE NOTICE TICKER ===== */
+  .node-notice{--nn-bg:#2b1f07;--nn-text:#ffd98f;--nn-line:#b97a0c;display:flex;align-items:center;gap:6px;flex-shrink:0;margin:-20px -18px 14px;padding:0 8px 0 0;background:var(--nn-bg);color:var(--nn-text);border-bottom:2px solid var(--nn-line);font-size:12.5px;font-weight:500;}
+  .node-notice[hidden]{display:none;}
+  body[data-theme="light"] .node-notice{--nn-bg:#ffedbd;--nn-text:#5c3600;--nn-line:#b86e00;}
+  .node-notice-viewport{flex:1;min-width:0;overflow:hidden;contain:inline-size;padding:10px 0;}
+  .node-notice-track{display:flex;width:max-content;animation:node-notice-scroll var(--nn-duration,60s) linear infinite;}
+  .node-notice-text{flex-shrink:0;white-space:nowrap;padding-right:64px;}
+  .node-notice-btn{flex-shrink:0;width:28px;height:28px;border-radius:50%;background:transparent;border:1px solid var(--nn-line);color:inherit;font:600 13px/1 'Inter',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+  .node-notice-btn:focus-visible,.node-notice-viewport:focus-visible{outline:2px solid var(--nn-text);outline-offset:-2px;}
+  @keyframes node-notice-scroll{from{transform:translateX(0);}to{transform:translateX(-50%);}}
+  @media (hover:hover){.node-notice-viewport:hover .node-notice-track{animation-play-state:paused;}}
+  .node-notice-viewport:active .node-notice-track,
+  .node-notice.is-paused .node-notice-track{animation-play-state:paused;}
+  @media (min-width:700px){.node-notice{margin:-24px -24px 16px;font-size:13.5px;}}
+  @media (prefers-reduced-motion:reduce){
+    .node-notice-viewport{overflow-x:auto;}
+    .node-notice-track{animation:none;}
+    .node-notice-text[aria-hidden="true"],#nodeNoticePause{display:none;}
+  }
 </style>
 </head>
 <body>
 
 <div class="screen">
+
+  <div class="node-notice" id="nodeNotice" role="region" aria-label="Network notice" lang="en" hidden>
+    <div class="node-notice-viewport" id="nodeNoticeViewport" tabindex="0">
+      <div class="node-notice-track">
+        <span class="node-notice-text" id="nodeNoticeText"></span>
+        <span class="node-notice-text" id="nodeNoticeClone" aria-hidden="true"></span>
+      </div>
+    </div>
+    <button type="button" class="node-notice-btn" id="nodeNoticePause" aria-label="Pause notice" aria-pressed="false">❚❚</button>
+    <button type="button" class="node-notice-btn" id="nodeNoticeClose" aria-label="Close notice">×</button>
+  </div>
 
   <div class="topbar">
     <div class="brand">
@@ -721,6 +751,51 @@
 </div>
 
 <script>
+// ===== NODE NOTICE — ubah enabled ke false untuk mematikan banner =====
+const NODE_NOTICE = { enabled: true, block: "39,303,731", blockHex: "0x257ba33", sinceUtc: "Dec 26, 2026, 13:20 UTC" };
+
+(function initNodeNotice(){
+  const box = document.getElementById("nodeNotice");
+  if (!box || !NODE_NOTICE.enabled) return;
+
+  // Key memuat nomor blok: kalau ada insiden baru, banner muncul lagi.
+  const KEY = "nodeNoticeClosed_" + NODE_NOTICE.blockHex;
+  try { if (sessionStorage.getItem(KEY) === "1") return; } catch (e) {}
+
+  const since = NODE_NOTICE.sinceUtc.replace(/, (\d{1,2}:\d{2})/, " at $1");
+  const wib = NODE_NOTICE.sinceUtc.replace(/.*?(\d{1,2}):(\d{2}) UTC.*/, (m, h, min) =>
+    String((Number(h) + 7) % 24).padStart(2, "0") + ":" + min + " WIB" + (Number(h) >= 17 ? ", next day" : ""));
+
+  const text = `Network Notice: Sidra Chain block production has been paused since ${since} (${wib}) at block #${NODE_NOTICE.block} (${NODE_NOTICE.blockHex}) with 0 transactions and gasUsed = 0. Send, swap, and unwrap transactions are temporarily failing across all wallets, while on-chain balances remain unchanged and safe. Prices shown on this page reflect the last state returned by the RPC node until new blocks resume above #${NODE_NOTICE.block}. There is no official confirmation yet on whether this is maintenance or an unplanned node/validator issue. Do not delete your wallet or re-import your seed phrase, and watch out for fake support links.`;
+
+  const main = document.getElementById("nodeNoticeText");
+  main.textContent = text;
+  document.getElementById("nodeNoticeClone").textContent = text;
+  box.hidden = false;
+
+  // Kecepatan tetap ±70 px/detik di semua ukuran layar.
+  function setSpeed(){ box.style.setProperty("--nn-duration", (main.offsetWidth / 70) + "s"); }
+  setSpeed();
+  if (document.fonts) document.fonts.ready.then(setSpeed);
+  window.addEventListener("resize", setSpeed);
+
+  const pause = document.getElementById("nodeNoticePause");
+  pause.addEventListener("click", () => {
+    const paused = box.classList.toggle("is-paused");
+    pause.textContent = paused ? "▶" : "❚❚";
+    pause.setAttribute("aria-pressed", String(paused));
+    pause.setAttribute("aria-label", paused ? "Resume notice" : "Pause notice");
+  });
+
+  // Supaya :active bekerja di Safari iOS.
+  document.getElementById("nodeNoticeViewport").addEventListener("touchstart", () => {}, { passive: true });
+
+  document.getElementById("nodeNoticeClose").addEventListener("click", () => {
+    box.hidden = true;
+    try { sessionStorage.setItem(KEY, "1"); } catch (e) {}
+  });
+})();
+
 async function loadTokenList() {
   try {
     const res = await fetch("data/tokens.json");
