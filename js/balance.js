@@ -13,8 +13,7 @@ const provider = window.provider;
 const TOKEN_PRICE_USD = {
     "SDA": 15,
     "WSDA": 0,
-    "USDX": 1,
-    "USDT": 1,
+    "USDC": 1,
     "FREEt": 0,
     "GLNs": 0,
     "SDS": 0,
@@ -116,17 +115,13 @@ const TOKEN_PRICE_USD = {
 
 // WHITELIST STABLECOIN â€” HANYA token yang statusnya sudah kamu percaya
 // masuk ke sini. Ini keputusan MANUAL, bukan otomatis dari tokens.json,
-// supaya token abal-abal yang kebetulan namanya "USDX"/"USDT" tidak
+// supaya token abal-abal yang kebetulan namanya "USDC" tidak
 // otomatis ikut jadi acuan harga SDA cuma karena ada yang bikin pool-nya.
 //
 // Urutan array = prioritas: yang pertama lolos cek likuiditas (lihat
 // MIN_STABLECOIN_LIQUIDITY_USD di bawah) yang dipakai.
 const STABLECOIN_WHITELIST = [
-    { symbol: "USDT", address: "0xc855adb33e582d0fbfc19ed587c6d24f373a4845" }
-    // USDX sengaja BELUM dimasukkan â€” pool-nya cuma ~14.7 USDX (~$15),
-    // volume nyaris kosong (23 swap/24h), gampang dimanipulasi 1 wallet.
-    // Tambahkan lagi ke sini kalau likuiditasnya sudah lebih sehat, atau
-    // sudah ada konfirmasi resmi dari tim Sidra.
+    { symbol: "USDC", address: "0x902b6985b0bbcfaf4b41d149d691912656250e31" }
 ];
 
 // Ambang minimum likuiditas (estimasi kedua sisi pool, dalam USD) supaya
