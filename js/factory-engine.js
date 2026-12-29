@@ -34,6 +34,96 @@ const VOLUME_TTL   = 5 * 60_000;  // 5 menit — samakan dengan siklus refresh h
 let _avgBlockTimeCache = null;    // { value, ts }
 const BLOCK_TIME_TTL = 10 * 60_000;
 
+const DAY_SECONDS         = 86400;
+const STALE_CHAIN_SECONDS = 10 * 60;   // 600 detik tanpa blok baru = data usang
+
+let _latestBlockCache = null;          // { promise, ts }
+const LATEST_BLOCK_TTL = 45_000;
+
+let _fromBlockCache = null;            // { cutoffTs, latestNum, promise }
+const CUTOFF_TOLERANCE_SEC = 60;       // cutoff berdekatan → pakai hasil yang sama
+
+// Yang di-cache adalah promise-nya, supaya panggilan paralel tidak dobel RPC
+function _getLatestBlock() {
+    const now = Date.now();
+    if (_latestBlockCache && now - _latestBlockCache.ts < LATEST_BLOCK_TTL) {
+        return _latestBlockCache.promise;
+    }
+    const entry = { ts: now };
+    entry.promise = (async () => {
+        const block = await provider.getBlock("latest");
+        if (!block) throw new Error("blok terbaru tidak tersedia");
+        return block;
+    })().catch(e => {
+        if (_latestBlockCache === entry) _latestBlockCache = null;
+        throw e;
+    });
+    _latestBlockCache = entry;
+    return entry.promise;
+}
+
+function _chainStatus(latestBlockTs) {
+    const chainAgeSec = Math.max(0, Math.floor(Date.now() / 1000) - latestBlockTs);
+    return { latestBlockTs, chainAgeSec, isChainStale: chainAgeSec > STALE_CHAIN_SECONDS };
+}
+
+// Blok pertama dengan timestamp >= cutoffTs.
+// Syarat pemanggil: latest.timestamp >= cutoffTs.
+async function _searchFromBlock(cutoffTs, latest) {
+    const tsOf = async num => {
+        const block = await provider.getBlock(num);
+        if (!block) throw new Error("blok " + num + " tidak tersedia");
+        return block.timestamp;
+    };
+
+    const blockTime = await _estimateBlockTime();
+    const guess = Math.max(0, Math.min(latest.number,
+        latest.number - Math.round((latest.timestamp - cutoffTs) / blockTime)));
+
+    // Invarian: ts(lo) < cutoffTs <= ts(hi); lo = -1 berarti "sebelum blok 0"
+    let lo = -1, hi = latest.number, step = 64;
+
+    // Lompatan dari tebakan awal (makin lama makin jauh) untuk mengapit cutoff
+    if (await tsOf(guess) >= cutoffTs) {
+        hi = guess;
+        while (hi > 0) {
+            const probe = Math.max(0, hi - step);
+            if (await tsOf(probe) < cutoffTs) { lo = probe; break; }
+            hi = probe;
+            step *= 2;
+        }
+    } else {
+        lo = guess;
+        while (lo + step < hi) {
+            const probe = lo + step;
+            if (await tsOf(probe) >= cutoffTs) { hi = probe; break; }
+            lo = probe;
+            step *= 2;
+        }
+    }
+
+    while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (await tsOf(mid) >= cutoffTs) hi = mid; else lo = mid;
+    }
+    return hi;
+}
+
+function _findFromBlock(cutoffTs, latest) {
+    const c = _fromBlockCache;
+    if (c && cutoffTs >= c.cutoffTs && cutoffTs - c.cutoffTs <= CUTOFF_TOLERANCE_SEC
+          && c.latestNum <= latest.number) {
+        return c.promise;
+    }
+    const entry = { cutoffTs, latestNum: latest.number };
+    entry.promise = _searchFromBlock(cutoffTs, latest).catch(e => {
+        if (_fromBlockCache === entry) _fromBlockCache = null;
+        throw e;
+    });
+    _fromBlockCache = entry;
+    return entry.promise;
+}
+
 async function _estimateBlockTime() {
     const now = Date.now();
     if (_avgBlockTimeCache && now - _avgBlockTimeCache.ts < BLOCK_TIME_TTL) {
@@ -597,18 +687,47 @@ async function getPoolLiquidity(tokenIn, tokenOut) {
 async function getPoolVolume24h(tokenIn, tokenOut) {
     const key    = `vol_${String(tokenIn).toLowerCase()}_${String(tokenOut).toLowerCase()}`;
     const cached = _volumeCache.get(key);
-    if (cached && Date.now() - cached.ts < VOLUME_TTL) return cached.data;
 
     try {
+        const latest   = await _getLatestBlock();
+        const cutoffTs = Math.floor(Date.now() / 1000) - DAY_SECONDS;
+        const status   = _chainStatus(latest.timestamp);
+
+        if (cached && Date.now() - cached.ts < VOLUME_TTL) {
+            // Jangan pakai cache kalau chain sudah jalan lagi sejak data usang,
+            // atau seluruh swap di cache kini sudah lewat dari 24 jam
+            const resumed = cached.data.isChainStale && latest.number !== cached.data.toBlock;
+            const expired = latest.timestamp < cutoffTs && cached.data.txCount > 0;
+            if (!resumed && !expired) return { ...cached.data, ...status };
+        }
+
         const A    = normalize(tokenIn);
         const B    = normalize(tokenOut);
         const best = await getBestPool(A, B); // sudah cache pool address + data
         if (!best) return null;
 
-        const blockTime    = await _estimateBlockTime();
-        const latestBlock  = await provider.getBlockNumber();
-        const blocksIn24h  = Math.round(86400 / blockTime);
-        const fromBlock    = Math.max(0, latestBlock - blocksIn24h);
+        const latestBlock = latest.number;
+
+        // Blok terakhir lebih tua dari 24 jam → pasti tidak ada swap, skip getLogs
+        if (latest.timestamp < cutoffTs) {
+            const empty = {
+                poolAddr: best.poolAddr,
+                token0:   best.token0,
+                token1:   best.token1,
+                volume0: "0", volume1: "0",
+                buy0: "0", sell0: "0",
+                buy1: "0", sell1: "0",
+                txCount:   0,
+                fromBlock: latestBlock,
+                toBlock:   latestBlock,
+                fee:       best.fee,
+                ...status
+            };
+            _volumeCache.set(key, { data: empty, ts: Date.now() });
+            return empty;
+        }
+
+        const fromBlock = await _findFromBlock(cutoffTs, latest);
 
         const CHUNK = 2000; // sesuaikan jika node RPC kamu batasnya lebih kecil
         const chunkRanges = [];
@@ -672,7 +791,8 @@ async function getPoolVolume24h(tokenIn, tokenOut) {
             txCount,
             fromBlock,
             toBlock:  latestBlock,
-            fee:      best.fee
+            fee:      best.fee,
+            ...status
         };
 
         _volumeCache.set(key, { data: result, ts: Date.now() });
@@ -752,6 +872,9 @@ window.PRICE_ENGINE = {
         _poolDataCache.clear();
         _priceCache.clear();
         _liqCache.clear();
+        _volumeCache.clear();
+        _latestBlockCache = null;
+        _fromBlockCache = null;
         console.log("[FACTORY] Cache cleared");
     }
 };
