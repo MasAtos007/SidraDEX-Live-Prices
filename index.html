@@ -844,9 +844,9 @@ const HIDDEN_TOKENS = [];
 // untuk semua user, ganti DEFAULT_DATA_SOURCE_MODE balik ke "onchain" —
 // user yang sudah pernah pilih "Auto" secara manual TETAP akan coba mode
 // itu dulu (localStorage-nya), tapi sistem tetap otomatis fallback ke
-// on-chain kalau GS gagal/basi (lihat scanAllFromGS).
+// on-chain kalau GS gagal (data basi tetap tampil dengan label waktu).
 // ==========================
-const DEFAULT_DATA_SOURCE_MODE = "onchain";
+const DEFAULT_DATA_SOURCE_MODE = "gs";
 const DATA_SOURCE_MODE_KEY = "sidraDataSourceMode";
 
 function getDataSourceMode(){
@@ -863,11 +863,17 @@ function setDataSourceMode(mode){
 }
 const MIN_PARTIAL_AGE_MS = 3 * 60 * 1000;
 
-const HISTORY_API = "https://script.google.com/macros/s/AKfycbx3MlpS9QP5hXU0LWBzXZEdYzMCmzG9JpLFzoefcf9sjRS5cr_eBmkTrL8vns5QrHg_4g/exec";
+const HISTORY_API = "https://script.google.com/macros/s/AKfycbxLJ9xSTGXARK2YUDlvzdl6e7HWCcXDbx2e5Zm4qhuqKWNKQ_30b2ymhwFPs4mLEGCX/exec";
 
 let _historyCache = {};
 
-async function loadSharedHistory() {
+let _historyPromise = null;
+function loadSharedHistory() {
+  if (!_historyPromise) _historyPromise = _fetchHistory().finally(() => { _historyPromise = null; });
+  return _historyPromise;
+}
+
+async function _fetchHistory() {
   try {
     const res = await fetch(HISTORY_API + "?type=history");
     const rows = await res.json();
@@ -881,7 +887,48 @@ async function loadSharedHistory() {
     _historyCache = grouped;
   } catch (e) {
     console.warn("[history] Gagal ambil history dari Sheet:", e);
-    _historyCache = {};
+  }
+}
+
+// Dipanggil saat riwayat tiba belakangan: isi % perubahan tanpa scan ulang
+function applyHistoryChanges() {
+  state.rows.forEach(r => {
+    if (r.nativeRatio > 0) r.change = get24hChange(getHistoryFor(r.symbol), r.nativeRatio);
+  });
+  const nativeBase = state.base.address === "native" || state.base.symbol === "WSDA";
+  const baseRow = state.rows.find(r => r.symbol === state.base.symbol);
+  const usd = window._baseUsdPriceCache;
+  if (nativeBase) updateBaseBanner(usd, getNativeSdaBannerChange(usd));
+  else if (baseRow) updateBaseBanner(usd, get24hChange(getHistoryFor(baseRow.symbol), baseRow.nativeRatio));
+  renderList();
+}
+
+// Harga terakhir disimpan di browser supaya daftar langsung tampil saat dibuka
+function saveSnapshot() {
+  try {
+    const rows = state.rows.map(r => ({ ...r, liqBase: undefined, liqToken: undefined, liqValue: undefined }));
+    localStorage.setItem("sidraSnap_" + state.base.address, JSON.stringify({ at: Date.now(), rows }));
+  } catch (e) {}
+}
+
+function showSnapshot() {
+  try {
+    const snap = JSON.parse(localStorage.getItem("sidraSnap_" + state.base.address));
+    if (!snap || Date.now() - snap.at > DAY_MS) return;
+    state.rows = snap.rows;
+    renderList();
+    const at = new Date(snap.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+    document.getElementById("statusText").textContent = "Saved " + at + " · updating...";
+  } catch (e) {}
+}
+
+// Status "chain berhenti": selisih waktu data diambil dengan blok terakhir > 10 menit
+function setChainStatus(blockTs, takenAtMs, liveText) {
+  if (blockTs > 0 && takenAtMs / 1000 - blockTs > 600) {
+    const at = new Date(blockTs * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+    setStatus("No new blocks since " + at, false);
+  } else {
+    setStatus(liveText, true);
   }
 }
 
@@ -1057,7 +1104,7 @@ const AGG_PRICE = (() => {
     renderSkeleton(8);
 
     const allTokens = await loadTokenList();
-    await loadSharedHistory();
+    loadSharedHistory().then(applyHistoryChanges);
 
     if (!allTokens.length) {
       _scanning = false;
@@ -1202,7 +1249,9 @@ const AGG_PRICE = (() => {
     if (_stopRequested) {
       setStatus("Scan stopped — partial results kept", false);
     } else {
-      setStatus("Live · Sidra Chain", true);
+      let blockTs = 0;
+      try { blockTs = (await withTimeout(provider.getBlock("latest"), SCAN_TIMEOUT)).timestamp; } catch (e) {}
+      setChainStatus(blockTs, Date.now(), "Live · Sidra Chain");
     }
     renderList();
     refreshConverterIfOpen();
@@ -1262,11 +1311,13 @@ const AGG_PRICE = (() => {
     }
 
     try {
-      const [allTokens, latestRows] = await Promise.all([
-        loadTokenList(),
-        fetchGsLatest()
-      ]);
-      await loadSharedHistory();
+      const latestPromise = fetchGsLatest();
+      latestPromise.catch(() => {}); // error ditangani di await di bawah
+      const allTokens = await loadTokenList();
+      window.TOKENS = allTokens;
+      if (!silent) showSnapshot();
+      loadSharedHistory().then(applyHistoryChanges);
+      const latestRows = await latestPromise;
 
       if (!allTokens.length) throw new Error("data/tokens.json kosong");
 
@@ -1277,7 +1328,7 @@ const AGG_PRICE = (() => {
       latestRows.forEach(r => {
         const price = Number(r.price);
         if (isFinite(price) && price > 0) {
-          gsMap[r.symbol] = { price, timestamp: Number(r.timestamp) };
+          gsMap[r.symbol] = { price, timestamp: Number(r.timestamp), blockTimestamp: r.blockTimestamp };
         }
       });
 
@@ -1285,9 +1336,9 @@ const AGG_PRICE = (() => {
       // (pernah kejadian sebelumnya), lebih baik gagal & fallback on-chain
       // daripada diam-diam nampilkan harga yang sudah usang ke user.
       const sdaEntry = gsMap["SDA"];
-      if (!sdaEntry || (Date.now() - sdaEntry.timestamp) > MAX_GS_STALENESS_MS) {
-        throw new Error("Data GS tidak ada / sudah lebih basi dari " + (MAX_GS_STALENESS_MS / 60000) + " menit");
-      }
+      if (!sdaEntry) throw new Error("Data GS tidak berisi harga SDA");
+      // Data lama tetap ditampilkan dengan label waktu, tanpa scan 90+ token
+      const gsStale = Date.now() - sdaEntry.timestamp > MAX_GS_STALENESS_MS;
 
       const candidates = [
         { symbol: "SDA", name: "Sidra Digital Asset", icon: "sda.png", address: "native" },
@@ -1357,7 +1408,13 @@ const AGG_PRICE = (() => {
       });
 
       renderList();
-      setStatus("Live · auto-refresh ~5m", true);
+      saveSnapshot();
+      if (gsStale) {
+        const at = new Date(sdaEntry.timestamp).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+        setStatus("Old prices from " + at, false);
+      } else {
+        setChainStatus(Number(sdaEntry.blockTimestamp), sdaEntry.timestamp, "Live · auto-refresh ~5m");
+      }
       refreshConverterIfOpen();
 
       if (state.sortBy === "liquidity") {
@@ -1389,7 +1446,9 @@ const AGG_PRICE = (() => {
         await scanAllFromGS(opts);
         return;
       } catch (e) {
-        console.warn("[scanAll] Mode Auto gagal, fallback ke Manual:", e);
+        console.warn("[scanAll] Mode Auto gagal:", e);
+        // Refresh latar belakang: pertahankan daftar, jangan scan penuh
+        if (opts?.silent) { setStatus("Auto update failed", false); return; }
         // Sengaja lanjut ke scanAllOnChain() di bawah, bukan berhenti di sini.
       }
     }
